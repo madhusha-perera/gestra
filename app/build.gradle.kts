@@ -80,7 +80,6 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation("androidx.navigation:navigation-compose:2.7.7")
-    implementation("androidx.datastore:datastore-preferences:1.0.0")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("androidx.compose.material:material-icons-extended:1.5.4")
     val camerax_version = "1.3.1"
@@ -93,6 +92,23 @@ dependencies {
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-analytics")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.0")
+    implementation("androidx.activity:activity-compose:1.9.0") // For ComponentActivity and setContent
+    implementation("androidx.compose.ui:ui:1.6.7")
+    implementation("androidx.compose.material3:material3:1.2.1")
+    // 1. Import the BoM (this manages all Firebase versions)
+    implementation(platform("com.google.firebase:firebase-bom:33.1.0"))
+
+    // 2. Add Firestore and Auth (No version numbers needed here!)
+    implementation("com.google.firebase:firebase-firestore-ktx:25.0.0")
+    implementation("androidx.appcompat:appcompat:1.6.1")
+    implementation("io.livekit:livekit-android:2.5.0")
+    // For networking and coroutines (needed by LiveKit)
+    implementation("com.squareup.okhttp3:okhttp:4.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+
+
+
+
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

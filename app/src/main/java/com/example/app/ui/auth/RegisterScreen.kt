@@ -5,81 +5,143 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import android.util.Log
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.google.firebase.auth.FirebaseAuth
+import com.example.app.data.AppPreferences
+import android.widget.Toast
+import kotlinx.coroutines.launch
+import com.google.firebase.firestore.FirebaseFirestore
+
 
 @Composable
-fun RegisterScreen(
-    onRegisterSuccess: (String) -> Unit
-) {
-    // 1. Link the ViewModel
-    val context = LocalContext.current
-    val viewModel: AuthViewModel = viewModel()
-
+fun RegisterScreen(onRegisterSuccess: (String) -> Unit) {
+    // 1. State for the input fields
+    var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
-    var isLinkSent by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var password by remember { mutableStateOf("") }
+
+    // 2. State to toggle between Register and Sign In
+    var isLoginMode by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = if (!isLinkSent) "Welcome to Unvoice" else "Check Your Inbox",
+            text = if (isLoginMode) "Sign In" else "Create Account",
             style = MaterialTheme.typography.headlineMedium
         )
 
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(24.dp))
+
+        // 🔥 Only show Name field if we are NOT in Login Mode
+        if (!isLoginMode) {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Full Name") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
 
         OutlinedTextField(
             value = email,
             onValueChange = { email = it },
             label = { Text("Email Address") },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !isLinkSent,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-            isError = errorMessage != null
+            modifier = Modifier.fillMaxWidth()
         )
 
-        if (errorMessage != null) {
-            Text(text = errorMessage!!, color = MaterialTheme.colorScheme.error)
-        }
+        Spacer(modifier = Modifier.height(12.dp))
+
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            label = { Text("Password") },
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth()
+        )
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // This button now triggers the Firebase Magic Link
         Button(
             onClick = {
-                errorMessage = null
-                viewModel.sendSignInLink(context, email) { success, error ->
-                    if (success) {
-                        isLinkSent = true
+                val auth = FirebaseAuth.getInstance()
+                val db = FirebaseFirestore.getInstance()
+
+                if (email.isNotEmpty() && password.isNotEmpty()) {
+                    if (isLoginMode) {
+                        // --- SIGN IN LOGIC ---
+                        auth.signInWithEmailAndPassword(email, password)
+                            .addOnCompleteListener { result ->
+                                if (result.isSuccessful) {
+                                    scope.launch {
+                                        AppPreferences.setUserEmail(context, email)
+                                        onRegisterSuccess(email)
+                                    }
+                                } else {
+                                    Toast.makeText(context, "Login Failed: ${result.exception?.message}", Toast.LENGTH_LONG).show()
+                                }
+                            }
                     } else {
-                        errorMessage = error ?: "Failed to send link"
+
+                        // --- REGISTER LOGIC (Includes Firestore) ---
+                        auth.createUserWithEmailAndPassword(email, password)
+                            .addOnCompleteListener { task ->
+                                if (task.isSuccessful) {
+                                    val uid = auth.currentUser?.uid
+                                    val userProfile = hashMapOf(
+                                        "name" to name,
+                                        "email" to email,
+                                        "uid" to uid,
+                                        "createdAt" to System.currentTimeMillis()
+                                    )
+
+                                    if (uid != null) {
+                                        db.collection("users").document(uid)
+                                            .set(userProfile)
+                                            .addOnSuccessListener {
+                                                Log.d("Firestore", "SUCCESS: Document written!")
+                                                onRegisterSuccess(email)
+                                            }
+                                            .addOnFailureListener { e ->
+                                                // 🔥 This will tell us EXACTLY why it's not populating
+                                                Log.e("Firestore", "FAILURE: ${e.message}")
+                                                Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_LONG).show()
+                                            }
+                                    }
+                                } else {
+                                    Toast.makeText(context, "Auth Failed: ${task.exception?.message}", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                     }
+                } else {
+                    Toast.makeText(context, "Please fill all fields", Toast.LENGTH_SHORT).show()
                 }
             },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = email.contains("@") && !isLinkSent
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Text(if (!isLinkSent) "Send Magic Link" else "Link Sent!")
+            Text(if (isLoginMode) "Sign In" else "Register")
         }
 
-        if (isLinkSent) {
+        // 3. The Toggle Button to switch modes
+        TextButton(onClick = { isLoginMode = !isLoginMode }) {
             Text(
-                text = "We've sent a login link to $email. Please click the link in your email to continue.",
-                modifier = Modifier.padding(top = 16.dp),
-                style = MaterialTheme.typography.bodyMedium
+                if (isLoginMode) "New to Gestra? Register here"
+                else "Already have an account? Sign In"
             )
-            TextButton(onClick = { isLinkSent = false }) {
-                Text("Try another email")
-            }
         }
     }
 }

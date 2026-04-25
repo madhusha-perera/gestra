@@ -23,11 +23,12 @@ fun HomeScreen(
     onNavigateToTheme: () -> Unit,
     onNavigateToAccount: () -> Unit, // 🔥 Added this
     onLogout: () -> Unit,
-    onContactClick: (String) -> Unit
+    onContactClick: (String, String) -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var selectedTabIndex by remember { mutableIntStateOf(0) }
     var showMenu by remember { mutableStateOf(false) }
+
 
     val filteredContacts = contacts.filter {
         it.name.contains(searchQuery, ignoreCase = true)
@@ -37,7 +38,7 @@ fun HomeScreen(
         topBar = {
             Column {
                 TopAppBar(
-                    title = { Text("My Contacts App") },
+                    title = { Text("Gestra") },
                     actions = {
                         Box {
                             IconButton(onClick = { showMenu = true }) {
@@ -83,19 +84,20 @@ fun HomeScreen(
         }
     ) { paddingValues ->
         Box(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
-            if (selectedTabIndex == 0) {ContactListContent(
-                contacts = filteredContacts,
-                onContactClick = onContactClick
-            )
+            if (selectedTabIndex == 0) {
+                ContactListContent(
+                    contacts = filteredContacts,
+                    onContactClick = onContactClick // This passes the (String, String) function down
+                )
             } else {
                 Text("Call log empty", modifier = Modifier.align(Alignment.Center))
             }
         }
+        }
     }
-}
 
 @Composable
-fun ContactListContent(contacts: List<Contact>, onContactClick: (String) -> Unit) { // 🔥 Add lambda
+fun ContactListContent(contacts: List<Contact>, onContactClick: (String, String) -> Unit) { // 🔥 Add lambda
     if (contacts.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("No contacts found", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -104,7 +106,10 @@ fun ContactListContent(contacts: List<Contact>, onContactClick: (String) -> Unit
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             items(contacts) { contact ->
                 ListItem(
-                    modifier = Modifier.clickable { onContactClick(contact.name) }, // 🔥 Add Clickable
+                    modifier = Modifier.clickable {
+                        // Ensure your Contact data class has a 'uid' field
+                        onContactClick(contact.uid, contact.name)
+                    },
                     headlineContent = { Text(contact.name) },
                     supportingContent = { Text(contact.email) }
                 )

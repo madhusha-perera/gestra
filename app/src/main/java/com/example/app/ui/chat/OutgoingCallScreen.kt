@@ -19,7 +19,8 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun OutgoingCallScreen(
     contactName: String,
-    onCancelCall: () -> Unit
+    onCancelCall: () -> Unit,
+    onCallConnected: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -53,6 +54,11 @@ fun OutgoingCallScreen(
         )
 
         Spacer(modifier = Modifier.height(100.dp))
+
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(10000) // 10 seconds
+            onCancelCall() // This will trigger the 'missed' update we just wrote
+        }
 
         // Only a Cancel/End button for the caller
         LargeFloatingActionButton(

@@ -29,18 +29,23 @@ import com.example.app.ml.GestureClassifier
 import java.util.concurrent.Executors
 
 @Composable
-fun VideoCallScreen(contactName: String, onEndCall: () -> Unit) {
+fun VideoCallScreen(
+    contactName: String,
+    userMode: String, // 1. Added this to receive the mode
+    onEndCall: () -> Unit
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // 1. Background Executor to prevent crashes
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
     val classifier = remember { GestureClassifier(context) }
 
     var gestureText by remember { mutableStateOf("Waiting...") }
     val gestureBuffer = remember { mutableStateListOf<String>() }
 
-    // 2. Permission Request (App crashes if camera starts without this)
+    // This text will be what comes from the other user via WebRTC later
+    var receivedTextFromOtherUser by remember { mutableStateOf("") }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -73,50 +78,58 @@ fun VideoCallScreen(contactName: String, onEndCall: () -> Unit) {
                         it.setSurfaceProvider(previewView.surfaceProvider)
                     }
 
-                    // 3. Setup the Analyzer with Background Executor
-                    val imageAnalyzer = ImageAnalysis.Builder()
-                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                        .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
-                        .build()
-                        .also { analyzer ->
-                            analyzer.setAnalyzer(analysisExecutor) { imageProxy ->
-                                try {
-                                    // 1. Get the rotation degrees from the camera frame
-                                    val rotation = imageProxy.imageInfo.rotationDegrees
+                    // 2. ONLY setup analyzer if the user is in GESTURE mode
+                    val imageAnalyzer = if (userMode == "GESTURE") {
+                        ImageAnalysis.Builder()
+                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                            .build()
+                            .also { analyzer ->
+                                analyzer.setAnalyzer(analysisExecutor) { imageProxy ->
+                                    try {
+                                        val rotation = imageProxy.imageInfo.rotationDegrees
+                                        val bitmap = imageProxy.toBitmap()
+                                        val prediction = classifier.classify(bitmap, rotation)
 
-                                    // 2. Convert frame to Bitmap
-                                    val bitmap = imageProxy.toBitmap()
+                                        if (prediction != "No Gesture") {
+                                            previewView.post {
+                                                gestureBuffer.add(prediction)
+                                                if (gestureBuffer.size > 10) gestureBuffer.removeAt(0)
+                                                gestureText = gestureBuffer
+                                                    .groupingBy { it }
+                                                    .eachCount()
+                                                    .maxByOrNull { it.value }?.key ?: "..."
 
-                                    // 3. Pass BOTH the bitmap and the rotation to the classifier
-                                    // This fixes the "No value passed" error
-                                    val prediction = classifier.classify(bitmap, rotation)
-
-                                    if (prediction != "No Gesture") {
-                                        previewView.post {
-                                            gestureBuffer.add(prediction)
-                                            if (gestureBuffer.size > 10) gestureBuffer.removeAt(0)
-                                            gestureText = gestureBuffer
-                                                .groupingBy { it }
-                                                .eachCount()
-                                                .maxByOrNull { it.value }?.key ?: "..."
+                                                // TODO: Send 'gestureText' to other user via WebRTC here
+                                            }
                                         }
+                                    } catch (e: Exception) {
+                                        Log.e("GestureError", "Analysis failed: ${e.message}")
+                                    } finally {
+                                        imageProxy.close()
                                     }
-                                } catch (e: Exception) {
-                                    Log.e("GestureError", "Analysis failed: ${e.message}")
-                                } finally {
-                                    imageProxy.close()
                                 }
                             }
-                        }
+                    } else null
 
                     try {
                         cameraProvider.unbindAll()
-                        cameraProvider.bindToLifecycle(
-                            lifecycleOwner,
-                            CameraSelector.DEFAULT_FRONT_CAMERA,
-                            preview,
-                            imageAnalyzer
-                        )
+
+                        // 3. Conditional binding
+                        if (imageAnalyzer != null) {
+                            cameraProvider.bindToLifecycle(
+                                lifecycleOwner,
+                                CameraSelector.DEFAULT_FRONT_CAMERA,
+                                preview,
+                                imageAnalyzer
+                            )
+                        } else {
+                            cameraProvider.bindToLifecycle(
+                                lifecycleOwner,
+                                CameraSelector.DEFAULT_FRONT_CAMERA,
+                                preview
+                            )
+                        }
                     } catch (e: Exception) {
                         Log.e("Camera", "Binding failed", e)
                     }
@@ -126,14 +139,28 @@ fun VideoCallScreen(contactName: String, onEndCall: () -> Unit) {
             modifier = Modifier.fillMaxSize()
         )
 
-        // UI Overlays (Gesture Bubble and End Call button remain the same)
+        // UI Overlays
+
+        // Header info
+        Column(modifier = Modifier.align(Alignment.TopCenter).padding(top = 40.dp)) {
+            Text(contactName, color = Color.White, style = MaterialTheme.typography.headlineMedium)
+            Text(
+                if (userMode == "GESTURE") "Sign Language Mode" else "Speech Mode",
+                color = Color.LightGray,
+                style = MaterialTheme.typography.labelMedium
+            )
+        }
+
+        // Display area for Translated Text
         Surface(
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 140.dp),
             color = Color.Black.copy(alpha = 0.7f),
             shape = RoundedCornerShape(50)
         ) {
             Text(
-                text = gestureText,
+                // If I am gesturing, show my gesture.
+                // If I am speaking, show the text coming from the other person's gestures.
+                text = if (userMode == "GESTURE") gestureText else receivedTextFromOtherUser,
                 color = Color.White,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                 style = MaterialTheme.typography.headlineSmall,
